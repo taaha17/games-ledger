@@ -6,8 +6,7 @@ import { toast } from "sonner";
 import { X, Upload, Loader2 } from "lucide-react";
 import { 
   SiSteam, 
-  SiPlaystation, 
-  SiNintendoswitch, 
+  SiPlaystation,  
   SiEa, 
   SiUbisoft, 
   SiGogdotcom, 
@@ -18,14 +17,18 @@ import {
   SiYoutube 
 } from "react-icons/si";
 import { FaXbox } from "react-icons/fa";
+import { BsNintendoSwitch } from "react-icons/bs";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
+import type { PublicProfile } from "./profile-view";
 
 interface EditProfileModalProps {
-  user: any;
+  user: Partial<PublicProfile>;
   onClose: () => void;
 }
 
 export default function EditProfileModal({ user, onClose }: EditProfileModalProps) {
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     bio: user.bio || "",
@@ -65,12 +68,12 @@ export default function EditProfileModal({ user, onClose }: EditProfileModalProp
     const res = await updateProfile(formData);
     setLoading(false);
     
-    if (res.error) {
+    if ("error" in res) {
       toast.error(res.error);
     } else {
       toast.success("Profile updated!");
       onClose();
-      window.location.reload();
+      router.refresh();
     }
   };
 
@@ -203,7 +206,7 @@ export default function EditProfileModal({ user, onClose }: EditProfileModalProp
 
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 flex items-center justify-center bg-[#e60012] text-white rounded-lg shrink-0">
-                  <SiNintendoswitch className="w-5 h-5" />
+                  <BsNintendoSwitch className="w-5 h-5" />
                 </div>
                 <input
                   type="text"

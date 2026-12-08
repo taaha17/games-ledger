@@ -1,4 +1,3 @@
-import Image from "next/image";
 import GameSearch from "@/components/game-search";
 
 export default function Home() {
