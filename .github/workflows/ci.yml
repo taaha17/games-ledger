@@ -71,12 +71,12 @@ jobs:
       - name: Build image
         run: >-
           docker build
-          --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+          --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
           -t games-ledger .
       - name: Run container and call the API
         run: |
           docker run -d --name app --network host \
-            -e DATABASE_URL -e CLERK_SECRET_KEY \
+            -e DATABASE_URL -e CLERK_SECRET_KEY -e NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
             games-ledger
           for i in $(seq 1 30); do
             curl -sf http://localhost:3000/api/users/smoke/stats && exit 0

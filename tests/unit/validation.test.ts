@@ -59,7 +59,7 @@ describe("libraryQuerySchema", () => {
     });
   });
 
-  it.each([{ page: "0" }, { pageSize: "500" }, { sort: "random" }, { status: "playing" }])(
+  it.each([{ page: "0" }, { page: "100000000" }, { pageSize: "500" }, { sort: "random" }, { status: "playing" }])(
     "rejects %o",
     (input) => expect(libraryQuerySchema.safeParse(input).success).toBe(false),
   );

@@ -64,6 +64,21 @@ describe("saveLibraryEntry", () => {
     expect(await prisma.game.findFirstOrThrow()).toMatchObject({ rating: null, review: null });
   });
 
+  it("handles a double-click that adds the same game twice at once", async () => {
+    // Hold both requests inside the IGDB fetch so neither has written before the other checked.
+    let arrived = 0;
+    let release!: () => void;
+    const bothFetching = new Promise<void>((resolve) => (release = resolve));
+    const fetchGame = async (id: number) => {
+      if (++arrived === 2) release();
+      await bothFetching;
+      return igdbGame(id, "Outer Wilds");
+    };
+    const input = { igdbId: 5, status: "PLAYING" } as const;
+    await Promise.all([saveLibraryEntry(alice, input, fetchGame), saveLibraryEntry(alice, input, fetchGame)]);
+    expect(await prisma.game.count()).toBe(1);
+  });
+
   it("refuses invalid input before touching the database", async () => {
     await expect(saveLibraryEntry(alice, { igdbId: 1, status: "COMPLETED", rating: 55 }, async () => null)).rejects.toThrow();
     expect(await prisma.user.count()).toBe(0);

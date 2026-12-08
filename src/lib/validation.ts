@@ -72,7 +72,8 @@ export const libraryQuerySchema = z.object({
   status: gameStatusSchema.optional(),
   q: z.string().trim().max(100).optional().transform((v) => v || undefined),
   sort: z.enum(LIBRARY_SORTS).default("updated"),
-  page: z.coerce.number().int().min(1).default(1),
+  // Bounded so OFFSET stays well inside PostgreSQL's integer range.
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(24),
 });
 export type LibraryQuery = z.output<typeof libraryQuerySchema>;

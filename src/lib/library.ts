@@ -191,8 +191,11 @@ export async function saveLibraryEntry(
   const game = await fetchGame(entry.igdbId);
   if (!game) throw new LibraryError("Game not found on IGDB");
 
-  await prisma.game.create({
-    data: {
+  // Upsert rather than create: a double-click can send two adds for the same game.
+  await prisma.game.upsert({
+    where,
+    update: tracking,
+    create: {
       userId: account.userId,
       igdbId: game.id,
       name: game.name,

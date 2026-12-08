@@ -19,6 +19,10 @@ describe("escapeApicalypse", () => {
   it("escapes backslashes before quotes", () => {
     expect(escapeApicalypse('a\\"b')).toBe('a\\\\\\"b');
   });
+
+  it("replaces line breaks, which would end the literal", () => {
+    expect(escapeApicalypse("zelda\r\nbreath\tof")).toBe("zelda breath of");
+  });
 });
 
 describe("query builders", () => {

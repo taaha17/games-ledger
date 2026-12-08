@@ -48,6 +48,7 @@ export default function ProfileView({
 }: ProfileViewProps) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const [selectedGame, setSelectedGame] = useState<LibraryItem | null>(null);
 
   const copyLink = () => {
@@ -335,7 +336,7 @@ export default function ProfileView({
                 </span>
               </div>
               
-              <ProfileGameGrid userId={user.id} initialPage={firstPage} isOwner={isOwner} />
+              <ProfileGameGrid userId={user.id} initialPage={firstPage} isOwner={isOwner} refreshSignal={libraryVersion} />
             </div>
           </div>
         </div>
@@ -353,7 +354,10 @@ export default function ProfileView({
           game={selectedGame}
           onClose={(changed) => {
             setSelectedGame(null);
-            if (changed) router.refresh();
+            if (changed) {
+              setLibraryVersion((v) => v + 1);
+              router.refresh();
+            }
           }}
         />
       )}

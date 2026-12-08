@@ -13,6 +13,8 @@ interface ProfileGameGridProps {
   userId: string;
   initialPage: LibraryPage;
   isOwner: boolean;
+  /** Bumped by the parent when the library changed elsewhere on the page. */
+  refreshSignal: number;
 }
 
 type Sort = LibraryQuery["sort"];
@@ -33,7 +35,7 @@ const GRID_CLASS = [
 
 const SIZE_LABELS = ["Small", "Medium", "Large"];
 
-export default function ProfileGameGrid({ userId, initialPage, isOwner }: ProfileGameGridProps) {
+export default function ProfileGameGrid({ userId, initialPage, isOwner, refreshSignal }: ProfileGameGridProps) {
   const router = useRouter();
   const [data, setData] = useState(initialPage);
   const [status, setStatus] = useState<GameStatus | "ALL">("ALL");
@@ -50,12 +52,19 @@ export default function ProfileGameGrid({ userId, initialPage, isOwner }: Profil
 
   // Debounce typing so each keystroke does not hit the API.
   useEffect(() => {
+    const next = search.trim();
+    if (next === query) return;
     const t = setTimeout(() => {
-      setQuery(search.trim());
+      setQuery(next);
       setPage(1);
     }, 300);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, query]);
+
+  // Removing the only game on the last page leaves that page empty: step back one.
+  if (data.total > 0 && data.page > data.totalPages && page === data.page) {
+    setPage(data.totalPages);
+  }
 
   useEffect(() => {
     // The server already rendered page 1 with the default filters.
@@ -84,7 +93,7 @@ export default function ProfileGameGrid({ userId, initialPage, isOwner }: Profil
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [userId, status, query, sort, page, reloadKey, initialPage.pageSize]);
+  }, [userId, status, query, sort, page, reloadKey, refreshSignal, initialPage.pageSize]);
 
   const totalForSearch = Object.values(data.counts).reduce((a, b) => a + b, 0);
 

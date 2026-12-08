@@ -55,7 +55,11 @@ export function igdbImageUrl(url: string | undefined, size: "cover_big" | "scree
 
 /** Escape a user string for use inside a double-quoted Apicalypse literal. */
 export function escapeApicalypse(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return value
+    // Line breaks and other control characters are not valid inside the literal.
+    .replace(/[\u0000-\u001f]+/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"');
 }
 
 export function buildSearchBody(query: string): string {

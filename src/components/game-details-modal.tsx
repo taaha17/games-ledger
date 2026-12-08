@@ -340,6 +340,10 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                           onClick={() => {
                             setGame({ id: sim.id, name: sim.name, coverUrl: sim.coverUrl });
                             setFullDetails(null);
+                            setStatus("PLANNING");
+                            setRating(0);
+                            setReview("");
+                            setIsFavorite(false);
                             setActiveTab("overview");
                           }}
                           className="group cursor-pointer space-y-2"
