@@ -40,4 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-/src/generated/prisma
+
+# local embedded Postgres data (npm run db:local)
+/.local-db
+
+# generated Prisma client
+/src/generated

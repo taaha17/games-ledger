@@ -4,15 +4,16 @@ import { useState, useEffect } from "react";
 import { searchGamesAction, getPopularGamesAction } from "@/app/actions";
 import Image from "next/image";
 import GameDetailsModal from "./game-details-modal";
+import type { GameSummary } from "@/lib/igdb";
 
 export default function GameSearch() {
   // State variables to store what the user types, the results, and loading status
   const [query, setQuery] = useState("");
-  const [games, setGames] = useState<any[]>([]);
-  const [popularGames, setPopularGames] = useState<any[]>([]);
+  const [games, setGames] = useState<GameSummary[]>([]);
+  const [popularGames, setPopularGames] = useState<GameSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [selectedGame, setSelectedGame] = useState<any | null>(null);
+  const [selectedGame, setSelectedGame] = useState<GameSummary | null>(null);
   const [offset, setOffset] = useState(0);
 
   // Fetch popular games on mount or when offset changes
@@ -37,7 +38,7 @@ export default function GameSearch() {
       if (results.length === 0) {
         setError("No games found. Try a different search term.");
       }
-    } catch (err) {
+    } catch {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false); // Hide "Searching..." text

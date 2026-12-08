@@ -6,45 +6,65 @@ import { addToLibrary, removeFromLibrary, getGameDetailsAction, toggleFavorite }
 import { useAuth } from "@clerk/nextjs";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Calendar, Star, Users, Building2, Gamepad2, Clock, Image as ImageIcon, Heart } from "lucide-react";
+import { X, Calendar, Star, Users, Building2, Gamepad2, Image as ImageIcon, Heart } from "lucide-react";
+import type { GameStatus } from "@/generated/prisma/enums";
+import type { GameDetails, GameSummary } from "@/lib/igdb";
+import type { LibraryItem } from "@/lib/library";
+
+type ModalGame = LibraryItem | GameSummary;
 
 interface GameDetailsModalProps {
-  game: any;
-  onClose: () => void;
+  game: ModalGame;
+  /** `changed` is true when the user's library was modified while the modal was open. */
+  onClose: (changed?: boolean) => void;
+}
+
+const TABS = ["overview", "media", "similar"] as const;
+
+const STATUS_OPTIONS: { id: GameStatus; label: string; icon: string }[] = [
+  { id: "PLANNING", label: "Plan to Play", icon: "📅" },
+  { id: "PLAYING", label: "Playing", icon: "🎮" },
+  { id: "COMPLETED", label: "Completed", icon: "🏆" },
+  { id: "DROPPED", label: "Dropped", icon: "💀" },
+];
+
+function isLibraryItem(game: ModalGame): game is LibraryItem {
+  return "igdbId" in game;
 }
 
 export default function GameDetailsModal({ game: initialGame, onClose }: GameDetailsModalProps) {
   const { isSignedIn, userId } = useAuth();
-  const [game, setGame] = useState(initialGame);
-  const [fullDetails, setFullDetails] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "media" | "similar">("overview");
+  const [game, setGame] = useState<ModalGame>(initialGame);
+  const [fullDetails, setFullDetails] = useState<GameDetails | null>(null);
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>("overview");
   const [step, setStep] = useState<"details" | "form">("details");
   const [loading, setLoading] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [changed, setChanged] = useState(false);
 
-  // Determine if we are editing an existing library entry
-  // We only consider it a library game if it belongs to the current user
-  const isOwner = userId && game.userId === userId;
-  const isLibraryGame = Boolean(game.status) && isOwner;
+  const libraryEntry = isLibraryItem(game) ? game : null;
+  const igdbId = isLibraryItem(game) ? game.igdbId : game.id;
+  // Only the owner of a library entry can edit it.
+  const isOwner = Boolean(userId && libraryEntry?.userId === userId);
+  const ownEntry = isOwner ? libraryEntry : null;
+  const isLibraryGame = ownEntry !== null;
 
-  // Form State - only pre-fill if it's our game
-  const [status, setStatus] = useState(isOwner ? (game.status || "PLANNING") : "PLANNING");
-  const [rating, setRating] = useState(isOwner ? (game.rating || 0) : 0);
-  const [review, setReview] = useState(isOwner ? (game.review || "") : "");
-  const [isFavorite, setIsFavorite] = useState(isOwner ? (game.isFavorite || false) : false);
+  const [status, setStatus] = useState<GameStatus>(ownEntry?.status ?? "PLANNING");
+  const [rating, setRating] = useState(ownEntry?.rating ?? 0);
+  const [review, setReview] = useState(ownEntry?.review ?? "");
+  const [isFavorite, setIsFavorite] = useState(ownEntry?.isFavorite ?? false);
 
   useEffect(() => {
-    const fetchDetails = async () => {
-      const igdbId = game.igdbId || game.id;
-      if (typeof igdbId === 'number') {
-        const details = await getGameDetailsAction(igdbId);
-        if (details) {
-          setFullDetails(details);
-        }
-      }
+    let cancelled = false;
+    getGameDetailsAction(igdbId).then((details) => {
+      if (!cancelled && details) setFullDetails(details);
+    });
+    return () => {
+      cancelled = true;
     };
-    fetchDetails();
-  }, [game]);
+  }, [igdbId]);
+
+  const close = () => onClose(changed);
 
   const handleSave = async () => {
     if (!isSignedIn) {
@@ -53,69 +73,63 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
     }
 
     setLoading(true);
-    const result = await addToLibrary(game, {
+    const result = await addToLibrary({
+      igdbId,
       status,
-      rating: status === "COMPLETED" || status === "DROPPED" || status === "PLAYING" ? rating : undefined,
-      review: status === "COMPLETED" || status === "DROPPED" || status === "PLAYING" ? review : undefined,
+      rating: rating > 0 ? rating : null,
+      review: review.trim() || null,
     });
-    
-    // If favorite status changed, we need to toggle it separately since addToLibrary doesn't handle it yet
-    // Or we can update addToLibrary. For now let's just call toggle if needed.
-    // Actually, let's just rely on the toggle button in the UI for favorites.
-    
     setLoading(false);
 
-    if (result.error) {
+    if ("error" in result) {
       toast.error(result.error);
     } else {
-      toast.success(isLibraryGame ? "Game updated!" : "Added to library!");
-      onClose();
+      toast.success(result.created ? "Added to library!" : "Game updated!");
+      onClose(true);
     }
   };
 
   const handleToggleFavorite = async () => {
-    if (!isLibraryGame) return;
-    const res = await toggleFavorite(game.id);
-    if (res.error) {
+    if (!ownEntry) return;
+    const res = await toggleFavorite(ownEntry.id);
+    if ("error" in res) {
       toast.error(res.error);
     } else {
-      setIsFavorite(!isFavorite);
-      toast.success(isFavorite ? "Removed from favorites" : "Added to favorites");
+      setIsFavorite(res.isFavorite);
+      setChanged(true);
+      toast.success(res.isFavorite ? "Added to favorites" : "Removed from favorites");
     }
   };
 
   const handleRemove = async () => {
+    if (!ownEntry) return;
     if (!confirm("Are you sure you want to remove this game from your library?")) return;
-    
+
     setRemoving(true);
-    const result = await removeFromLibrary(game.id);
+    const result = await removeFromLibrary(ownEntry.id);
     setRemoving(false);
 
-    if (result.error) {
+    if ("error" in result) {
       toast.error(result.error);
     } else {
       toast.success("Game removed from library");
-      onClose();
-      window.location.reload();
+      onClose(true);
     }
   };
 
-  const renderTags = (items: any, colorClass: string) => {
+  const renderTags = (items: string | { name: string }[] | null | undefined, colorClass: string) => {
     if (!items) return null;
-    let list: string[] = [];
-    if (Array.isArray(items)) {
-      list = items.map((i: any) => i.name);
-    } else if (typeof items === "string") {
-      list = items.split(", ");
-    }
-    return list.map((name, i) => (
-      <span key={i} className={`px-3 py-1 text-xs rounded-full font-medium ${colorClass}`}>
+    const list = typeof items === "string" ? items.split(", ") : items.map((i) => i.name);
+    return list.map((name) => (
+      <span key={name} className={`px-3 py-1 text-xs rounded-full font-medium ${colorClass}`}>
         {name}
       </span>
     ));
   };
 
-  const displayGame = fullDetails || game;
+  const displayGame = fullDetails ?? game;
+  // IGDB-only fields (critic score, screenshots...). A library entry's own `rating` is the user's score, not IGDB's.
+  const igdb: Partial<GameDetails> = fullDetails ?? (libraryEntry ? {} : (game as GameSummary));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
@@ -125,7 +139,7 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
         <div className="relative h-64 sm:h-80 w-full bg-zinc-900 shrink-0">
           {displayGame.coverUrl ? (
             <Image
-              src={displayGame.screenshots?.[0]?.url?.replace("t_screenshot_med", "t_screenshot_huge") || displayGame.coverUrl.replace("t_cover_big", "t_screenshot_huge")}
+              src={igdb.screenshots?.[0]?.url?.replace("t_screenshot_med", "t_screenshot_huge") || displayGame.coverUrl.replace("t_cover_big", "t_screenshot_huge")}
               alt={displayGame.name}
               fill
               className="object-cover opacity-40"
@@ -148,22 +162,22 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                   {displayGame.name}
                 </h2>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                  {displayGame.first_release_date && (
+                  {igdb.first_release_date && (
                     <span className="flex items-center gap-1 bg-black/10 dark:bg-white/10 px-2 py-1 rounded">
                       <Calendar className="w-4 h-4" />
-                      {new Date(displayGame.first_release_date * 1000).getFullYear()}
+                      {new Date(igdb.first_release_date * 1000).getFullYear()}
                     </span>
                   )}
-                  {displayGame.aggregated_rating && (
+                  {igdb.aggregated_rating && (
                     <span className="flex items-center gap-1 bg-black/10 dark:bg-white/10 px-2 py-1 rounded text-yellow-600 dark:text-yellow-400">
                       <Star className="w-4 h-4 fill-current" />
-                      {Math.round(displayGame.aggregated_rating)} Critic
+                      {Math.round(igdb.aggregated_rating)} Critic
                     </span>
                   )}
-                  {displayGame.rating && (
+                  {igdb.rating && (
                     <span className="flex items-center gap-1 bg-black/10 dark:bg-white/10 px-2 py-1 rounded text-blue-600 dark:text-blue-400">
                       <Users className="w-4 h-4" />
-                      {Math.round(displayGame.rating)} User
+                      {Math.round(igdb.rating)} User
                     </span>
                   )}
                 </div>
@@ -171,7 +185,7 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
           </div>
 
           <button 
-            onClick={onClose}
+            onClick={close}
             aria-label="Close modal"
             className="absolute top-4 right-4 bg-black/50 hover:bg-black/70 text-white rounded-full p-2 transition-colors backdrop-blur-sm"
           >
@@ -186,10 +200,10 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
               <>
                 {/* Tabs */}
                 <div className="flex gap-6 border-b border-zinc-200 dark:border-zinc-800 mb-6">
-                  {["overview", "media", "similar"].map((tab) => (
+                  {TABS.map((tab) => (
                     <button
                       key={tab}
-                      onClick={() => setActiveTab(tab as any)}
+                      onClick={() => setActiveTab(tab)}
                       className={`pb-3 text-sm font-semibold capitalize transition-colors relative ${
                         activeTab === tab 
                           ? "text-blue-600 dark:text-blue-400" 
@@ -227,11 +241,11 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                             </p>
                           </div>
                           
-                          {displayGame.involved_companies && (
+                          {igdb.involved_companies && (
                             <div>
                               <h3 className="text-sm font-semibold text-zinc-500 mb-2 uppercase tracking-wider">Developers</h3>
                               <div className="flex flex-wrap gap-2">
-                                {displayGame.involved_companies.map((c: any, i: number) => (
+                                {igdb.involved_companies.map((c, i) => (
                                   <span key={i} className="flex items-center gap-2 text-zinc-800 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 px-3 py-1.5 rounded-md text-sm">
                                     <Building2 className="w-4 h-4" />
                                     {c.company.name}
@@ -242,17 +256,17 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                           )}
 
                           {/* Show other user's review if viewing their profile */}
-                          {!isOwner && game.review && (
+                          {!isOwner && libraryEntry?.review && (
                             <div className="bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-xl border border-zinc-100 dark:border-zinc-800">
                               <h3 className="text-sm font-semibold text-zinc-500 mb-2 uppercase tracking-wider flex items-center gap-2">
                                 <Users className="w-4 h-4" />
                                 User Review
                               </h3>
-                              <p className="text-zinc-700 dark:text-zinc-300 italic">"{game.review}"</p>
-                              {game.rating && (
+                              <p className="text-zinc-700 dark:text-zinc-300 italic">&ldquo;{libraryEntry.review}&rdquo;</p>
+                              {libraryEntry.rating && (
                                 <div className="mt-2 flex items-center gap-1 text-yellow-500">
                                   <Star className="w-4 h-4 fill-current" />
-                                  <span className="text-sm font-medium">{game.rating / 20}/5</span>
+                                  <span className="text-sm font-medium">{libraryEntry.rating / 20}/5</span>
                                 </div>
                               )}
                             </div>
@@ -294,14 +308,14 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                       exit={{ opacity: 0, y: -10 }}
                       className="grid grid-cols-1 sm:grid-cols-2 gap-4"
                     >
-                      {displayGame.screenshots?.map((shot: any, i: number) => (
+                      {igdb.screenshots?.map((shot, i) => (
                         <div key={i} className="relative aspect-video rounded-lg overflow-hidden bg-zinc-100 dark:bg-zinc-800 group">
-                          <Image
+                          {shot.url && <Image
                             src={shot.url}
                             alt="Screenshot"
                             fill
                             className="object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
+                          />}
                         </div>
                       )) || (
                         <div className="col-span-full py-12 text-center text-zinc-500 flex flex-col items-center gap-2">
@@ -320,12 +334,16 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                       exit={{ opacity: 0, y: -10 }}
                       className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"
                     >
-                      {displayGame.similar_games?.map((sim: any) => (
+                      {igdb.similar_games?.map((sim) => (
                         <div 
                           key={sim.id} 
                           onClick={() => {
-                            setGame(sim);
+                            setGame({ id: sim.id, name: sim.name, coverUrl: sim.coverUrl });
                             setFullDetails(null);
+                            setStatus("PLANNING");
+                            setRating(0);
+                            setReview("");
+                            setIsFavorite(false);
                             setActiveTab("overview");
                           }}
                           className="group cursor-pointer space-y-2"
@@ -381,12 +399,7 @@ export default function GameDetailsModal({ game: initialGame, onClose }: GameDet
                 <div className="space-y-3">
                   <label className="block text-sm font-medium text-zinc-500 uppercase tracking-wider">Status</label>
                   <div className="grid grid-cols-2 gap-3">
-                    {[
-                      { id: "PLANNING", label: "Plan to Play", icon: "📅" },
-                      { id: "PLAYING", label: "Playing", icon: "🎮" },
-                      { id: "COMPLETED", label: "Completed", icon: "🏆" },
-                      { id: "DROPPED", label: "Dropped", icon: "💀" },
-                    ].map((option) => (
+                    {STATUS_OPTIONS.map((option) => (
                       <button
                         key={option.id}
                         onClick={() => setStatus(option.id)}

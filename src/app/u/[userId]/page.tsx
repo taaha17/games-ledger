@@ -1,49 +1,44 @@
-import { clerkClient } from "@clerk/nextjs/server";
-import { prisma } from "@/lib/db";
+import { auth, clerkClient } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 import ProfileView from "@/components/profile-view";
-import { auth } from "@clerk/nextjs/server";
+import { prisma } from "@/lib/db";
+import { getFavorites, getLibraryStats, getRecentReviews, listLibrary } from "@/lib/library";
+import { libraryQuerySchema } from "@/lib/validation";
 
-export default async function PublicProfilePage({ params }: { params: Promise<{ userId: string }> }) {
+export default async function PublicProfilePage({ params }: PageProps<"/u/[userId]">) {
   const { userId } = await params;
   const { userId: currentUserId } = await auth();
 
-  // Fetch user from Clerk
-  let user;
+  let clerkUser;
   try {
     const client = await clerkClient();
-    user = await client.users.getUser(userId);
-  } catch (e) {
-    return notFound();
+    clerkUser = await client.users.getUser(userId);
+  } catch {
+    notFound();
   }
 
-  // Serialize the Clerk user object to a plain object
-  const serializedUser = {
-    id: user.id,
-    imageUrl: user.imageUrl,
-    fullName: user.fullName,
-    username: user.username,
-  };
-
-  // Fetch games from Prisma
-  const games = await prisma.game.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-  });
-
-  // Fetch bio and other details from Prisma User model
-  const dbUser = await prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  const isOwner = currentUserId === userId;
+  const [profile, stats, favorites, recentReviews, firstPage] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, omit: { email: true } }),
+    getLibraryStats(userId),
+    getFavorites(userId),
+    getRecentReviews(userId),
+    listLibrary(userId, libraryQuerySchema.parse({})),
+  ]);
 
   return (
-    <ProfileView 
-      user={serializedUser} 
-      dbUser={dbUser || {}} 
-      games={games} 
-      isOwner={isOwner} 
+    <ProfileView
+      user={{
+        id: clerkUser.id,
+        imageUrl: clerkUser.imageUrl,
+        fullName: clerkUser.fullName,
+        username: clerkUser.username,
+      }}
+      profile={profile}
+      stats={stats}
+      favorites={favorites}
+      recentReviews={recentReviews}
+      firstPage={firstPage}
+      isOwner={currentUserId === userId}
     />
   );
 }
